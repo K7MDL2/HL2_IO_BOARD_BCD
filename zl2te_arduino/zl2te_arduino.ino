@@ -34,27 +34,42 @@ uint8_t i;
 // #define ALL_ELSE  // Normal operation
 // When not defined, there are 4 band outputs and ptt.  Switched 5V is off.
 
-void Xvtr_PTT(bool tx)
+void Xvtr_PTT(bool tx, bool hf)
 {
-  // Operate PTT for transverter
-  if (tx)
-    gpio_put(GPIO10_Out5, 0);   // In RX, release PTT to Transverter
-  else
-    gpio_put(GPIO10_Out5, 1);   // Apply PTT to transverter
+  // Operate PTT for transverter  - 
+  // This buffers and routes the ptt to the DB9 along with SW5 and Band bits for cabling simplicity t amps and xvtrs
+  if (!tx) {  // TX = 0
+  gpio_put(GPIO10_Out5, 1);   // VHF PTT - Apply PTT to transverter    (DB9 Pin 5)
+    #ifdef DUAL_BAND_XVTR
+      if (hf) gpio_put(GPIO20_Out3, 1);  // HF PTT - Apply PTT to HF amplifier  (DB9 Pin 3)
+      else gpio_put(GPIO20_Out3, 0);  // HF PTT for HF amplifier  (DB9 Pin 3) - leave off for VHF bands
+    #endif
+  } else {  // rx == 1
+    gpio_put(GPIO10_Out5, 0);   // VHF PTT - In RX, release PTT to Transverter   (DB9 Pin 5)
+    #ifdef DUAL_BAND_XVTR
+      if (hf) gpio_put(GPIO20_Out3, 0);  // HF PTT - release PTT for HF amplifier  (DB9 Pin 3)
+      else gpio_put(GPIO20_Out3, 0);  // HF PTT - release PTT for HF amplifier  (DB9 Pin 3) leave off for VHF bands
+    #endif  
+  }
 }
 
 void Split_IF(void)  //  REG_RF_INPUTS = 1 for Split IF
 {
-  Registers[REG_RF_INPUTS] = 1;
-  gpio_put(GPIO02_RF3, 1);
-  gpio_put(GPIO03_INTTR, 1);
+    // As time goes the SDR apsp are handlnig PS and Aux RF usage, but not all yet.  
+    // Some apps set it once (like SparkSDR) and applies to all bands, not just the VHF bands.
+    //Registers[REG_RF_INPUTS] = 1;  // needs to be 2 during TX for PS so this is only works now for non-PS usage.
+    
+    // These 2 lines are handled in IrqRxTxChange() called from i2cslave_handler.c
+    //gpio_put(GPIO02_RF3, 1);
+    //gpio_put(GPIO03_INTTR, 1);
 }
 
 void Common_IF(void)   //  REG_RF_INPUTS = 0 for Common IF
 {
-  Registers[REG_RF_INPUTS] = 0;  
-  gpio_put(GPIO02_RF3, 0);
-  gpio_put(GPIO03_INTTR, 0);
+  // Not using as long as the SDR app handles.
+  //Registers[REG_RF_INPUTS] = 0;  
+  //gpio_put(GPIO02_RF3, 0);
+  //gpio_put(GPIO03_INTTR, 0);
 }
 
 void setup() {
@@ -95,7 +110,7 @@ void loop() {               // Wait for something to happen
     current_tx_fcode = new_tx_fcode;
     change_band = true;
     tx_band = fcode2band(current_tx_fcode);  // Convert the frequency code to a band code.
-    ft817_band_volts(tx_band);               // Put the band voltage on J4 pin 8.
+    //ft817_band_volts(tx_band);               // Put the band voltage on J4 pin 8.
   }
   // Poll for a change in one of the twelve Rx frequencies. The rx_freq_changed is set in the I2C handler.
   if (rx_freq_changed) {
@@ -129,7 +144,7 @@ void loop() {               // Wait for something to happen
           gpio_put(GPIO19_Out2, 0);
           gpio_put(GPIO20_Out3, 0);
           gpio_put(GPIO11_Out4, 0);
-          Xvtr_PTT(current_is_rx);
+          Xvtr_PTT(current_is_rx, 0);
           break;
         case BAND_2:
           Split_IF();  //  REG_RF_INPUTS = 1 for Split IF
@@ -137,7 +152,7 @@ void loop() {               // Wait for something to happen
           gpio_put(GPIO19_Out2, 0);
           gpio_put(GPIO20_Out3, 1);
           gpio_put(GPIO11_Out4, 1);
-          Xvtr_PTT(current_is_rx);
+          Xvtr_PTT(current_is_rx, 0);
           break;
         case BAND_125cm:
           Split_IF();  //  REG_RF_INPUTS = 1 for Split IF
@@ -145,7 +160,7 @@ void loop() {               // Wait for something to happen
           gpio_put(GPIO19_Out2, 0);
           gpio_put(GPIO20_Out3, 1);
           gpio_put(GPIO11_Out4, 1);
-          Xvtr_PTT(current_is_rx);
+          Xvtr_PTT(current_is_rx, 0);
           break;
         case BAND_70cm:
           Split_IF();  //  REG_RF_INPUTS = 1 for Split IF
@@ -153,7 +168,7 @@ void loop() {               // Wait for something to happen
           gpio_put(GPIO19_Out2, 1);
           gpio_put(GPIO20_Out3, 0);
           gpio_put(GPIO11_Out4, 1);
-          Xvtr_PTT(current_is_rx);
+          Xvtr_PTT(current_is_rx, 0);
           break;
         case BAND_33cm:
           Split_IF();  //  REG_RF_INPUTS = 1 for Split IF
@@ -161,7 +176,7 @@ void loop() {               // Wait for something to happen
           gpio_put(GPIO19_Out2, 1);
           gpio_put(GPIO20_Out3, 0);
           gpio_put(GPIO11_Out4, 1);
-          Xvtr_PTT(current_is_rx);
+          Xvtr_PTT(current_is_rx, 0);
           break;
         case BAND_23cm:
           Split_IF();  //  REG_RF_INPUTS = 1 for Split IF
@@ -169,9 +184,10 @@ void loop() {               // Wait for something to happen
           gpio_put(GPIO19_Out2, 0);
           gpio_put(GPIO20_Out3, 0);
           gpio_put(GPIO11_Out4, 1);
-          Xvtr_PTT(current_is_rx);
+          Xvtr_PTT(current_is_rx, 0);
           break;
-        default: ;
+        default: 
+          Xvtr_PTT(current_is_rx, 1);
           // This includes band zero (reset)
         // for now do not mess with HF bands. Permits control from Quisk and Thetis.  
           //Common_IF();  //  REG_RF_INPUTS = 0 for Common IF
@@ -192,30 +208,24 @@ void loop() {               // Wait for something to happen
         // For my dual band Xvtr.  Sw5 is used to provide relay power. Out1 and 2 control the relays.
         case BAND_6:
           Split_IF();  //  REG_RF_INPUTS = 1 for Split IF
-          gpio_put(GPIO12_Sw5,  1);  // Power for xvtr relays.  About 33ma max required, 100ma available.
-          gpio_put(GPIO16_Out1, 1);  // turn on 6M relay (33ma)
-          gpio_put(GPIO19_Out2, 0);
-          gpio_put(GPIO20_Out3, 0);
-          gpio_put(GPIO11_Out4, 0);
-          Xvtr_PTT(current_is_rx);   // pass though PTT
+          gpio_put(GPIO12_Sw5,  1);  // Power for xvtr relays.  About 33ma max required, 100ma available.   (DB9 Pin 8)
+          gpio_put(GPIO16_Out1, 1);  // turn on 6M relay (33ma)   (DB9 Pin 1)
+          gpio_put(GPIO19_Out2, 0);  // Turn ON 2M relay          (DB9 Pin 2)          
+          Xvtr_PTT(current_is_rx, 0);   // pass through PTT (DB9 Pin 5 for VHF, pin 3 for HF) (GND = DB9 Pin 9)
           break;
         case BAND_2:
           Split_IF();  //  REG_RF_INPUTS = 1 for Split IF
           gpio_put(GPIO12_Sw5,  1);  // Power for xvtr relays.  About 33ma max required, 100ma available.
-          gpio_put(GPIO16_Out1, 0);
-          gpio_put(GPIO19_Out2, 1);
-          gpio_put(GPIO20_Out3, 0);
-          gpio_put(GPIO11_Out4, 0);
-          Xvtr_PTT(current_is_rx);
+          gpio_put(GPIO16_Out1, 0);  // Turn OFF 6M relay
+          gpio_put(GPIO19_Out2, 1);  // Turn ON 2M relay          
+          Xvtr_PTT(current_is_rx, 0);
           break;	
         default: 
           Common_IF();  //  REG_RF_INPUTS = 0 for Common  IF - for non-VHF bands
-          gpio_put(GPIO12_Sw5,  0);  // Power OFF xvtr relays.  About 33ma max required, 100ma available.
-          gpio_put(GPIO16_Out1, 0);
-          gpio_put(GPIO19_Out2, 0);
-          gpio_put(GPIO20_Out3, 0);
-          gpio_put(GPIO11_Out4, 0);
-          Xvtr_PTT(current_is_rx);
+          gpio_put(GPIO12_Sw5,  0);  // (DB9 Pin 1) Power OFF xvtr relays.  About 33ma max required, 100ma available.
+          gpio_put(GPIO16_Out1, 0);  // (DB9 Pin 2)
+          gpio_put(GPIO19_Out2, 0);  // (DB9 Pin 3)          
+          Xvtr_PTT(current_is_rx, 1);  // HF bands so set 2nd parm to 0.
           break;    
       }
     }
@@ -228,6 +238,7 @@ void loop() {               // Wait for something to happen
         band = rx_band;
       else
         band = tx_band;
+
       switch (band) {  // Set some GPIO pins according to the band
         case BAND_80:
           gpio_put(GPIO16_Out1, 1);
